@@ -18,6 +18,7 @@ class LaundryController extends Controller
     public function ownerDashboard(): View
     {
         $today = now()->toDateString();
+        $inventoryGroups = $this->inventoryGroups();
 
         return view('laundry.owner', [
             'todaySessions' => WashSession::whereDate('created_at', $today)->count(),
@@ -27,19 +28,21 @@ class LaundryController extends Controller
             'sessions' => WashSession::with(['user', 'member'])->latest()->limit(8)->get(),
             'members' => Member::withCount('washSessions')->orderBy('customer_name')->get(),
             'lostItems' => LostItem::with('user')->latest('found_date')->limit(10)->get(),
-            'inventories' => Inventory::orderBy('item_name')->get(),
             'procurements' => Procurement::with(['inventory', 'user'])->latest()->limit(10)->get(),
+            ...$inventoryGroups,
         ]);
     }
 
     public function staffDashboard(): View
     {
+        $inventoryGroups = $this->inventoryGroups();
+
         return view('laundry.staff', [
             'members' => Member::withCount('washSessions')->where('status', 'aktif')->orderBy('customer_name')->get(),
-            'inventories' => Inventory::orderBy('item_name')->get(),
             'sessions' => WashSession::with('member')->latest()->limit(8)->get(),
             'lostItems' => LostItem::with('user')->latest('found_date')->limit(10)->get(),
             'procurements' => Procurement::with('inventory')->latest()->limit(8)->get(),
+            ...$inventoryGroups,
         ]);
     }
 
@@ -96,7 +99,7 @@ class LaundryController extends Controller
             'notes' => ['nullable', 'string', 'max:1000'],
         ]);
 
-        if (!empty($data['member_id']) && !Member::whereKey($data['member_id'])->where('status', 'aktif')->exists()) {
+        if (! empty($data['member_id']) && ! Member::whereKey($data['member_id'])->where('status', 'aktif')->exists()) {
             throw ValidationException::withMessages(['member_id' => 'Kartu member tidak aktif.']);
         }
 
@@ -235,5 +238,17 @@ class LaundryController extends Controller
     private function backWithSuccess(string $message): RedirectResponse
     {
         return back()->with('success', $message);
+    }
+
+    private function inventoryGroups(): array
+    {
+        return [
+            'bahanCuciInventories' => Inventory::where('category', 'bahan_cuci')
+                ->orderBy('item_name')
+                ->get(),
+            'perlengkapanInventories' => Inventory::where('category', 'perlengkapan')
+                ->orderBy('item_name')
+                ->get(),
+        ];
     }
 }

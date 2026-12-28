@@ -67,16 +67,28 @@
     <form class="form-grid" method="POST" action="{{ route('inventories.store') }}">
         @csrf
         <label>Nama barang<input name="item_name" value="{{ old('item_name') }}" required maxlength="100"></label>
-        <label>Kategori<select name="category" required><option value="bahan_cuci">Bahan cuci</option><option value="perlengkapan">Perlengkapan</option></select></label>
+        <label>Kategori<select name="category" required><option value="bahan_cuci">Bahan Cuci</option><option value="perlengkapan">Perlengkapan</option></select></label>
         <label>Stok awal<input type="number" name="stock" value="{{ old('stock', 0) }}" min="0" required></label>
         <label>Satuan<input name="unit" value="{{ old('unit') }}" required maxlength="20" placeholder="botol, kg, pcs"></label>
         <label>Batas minimum<input type="number" name="min_stock" value="{{ old('min_stock', 0) }}" min="0" required></label>
         <div class="form-action"><button class="button" type="submit">Tambah barang</button></div>
     </form>
-    <div class="table-wrap"><table><thead><tr><th>Barang</th><th>Kategori</th><th>Stok</th><th>Batas minimum</th><th>Perbarui stok</th></tr></thead><tbody>
-    @forelse($inventories as $inventory)
-        <tr><td>{{ $inventory->item_name }} <small>{{ $inventory->unit }}</small></td><td>{{ $inventory->category === 'bahan_cuci' ? 'Bahan cuci' : 'Perlengkapan' }}</td><td><span class="status-pill {{ $inventory->stock <= $inventory->min_stock ? 'status-warning' : '' }}">{{ $inventory->stock }}</span></td><td>{{ $inventory->min_stock }}</td><td><form class="inline-form" method="POST" action="{{ route('inventories.update', $inventory) }}">@csrf @method('PATCH')<input type="number" name="stock" aria-label="Stok {{ $inventory->item_name }}" value="{{ $inventory->stock }}" min="0" required><input type="number" name="min_stock" aria-label="Batas minimum {{ $inventory->item_name }}" value="{{ $inventory->min_stock }}" min="0" required><button class="button button-small" type="submit">Simpan</button></form></td></tr>
-    @empty<tr><td colspan="5" class="empty-state">Belum ada inventaris.</td></tr>@endforelse
+    <div class="panel-heading">
+        <div><p class="eyebrow">BAHAN CUCI</p><h2>Daftar Bahan Cuci</h2></div>
+    </div>
+    <div class="table-wrap"><table><thead><tr><th>Barang</th><th>Stok saat ini</th><th>Satuan</th><th>Batas minimum</th><th>Status stok</th><th>Perbarui stok</th></tr></thead><tbody>
+    @forelse($bahanCuciInventories as $inventory)
+        <tr><td>{{ $inventory->item_name }}</td><td>{{ $inventory->stock }}</td><td>{{ $inventory->unit }}</td><td>{{ $inventory->min_stock }}</td><td><span class="status-pill {{ $inventory->stock <= $inventory->min_stock ? 'status-warning' : '' }}">{{ $inventory->stock <= $inventory->min_stock ? 'Menipis' : 'Aman' }}</span></td><td><form class="inline-form" method="POST" action="{{ route('inventories.update', $inventory) }}">@csrf @method('PATCH')<input type="number" name="stock" aria-label="Stok {{ $inventory->item_name }}" value="{{ $inventory->stock }}" min="0" required><input type="number" name="min_stock" aria-label="Batas minimum {{ $inventory->item_name }}" value="{{ $inventory->min_stock }}" min="0" required><button class="button button-small" type="submit">Simpan</button></form></td></tr>
+    @empty<tr><td colspan="6" class="empty-state">Belum ada bahan cuci.</td></tr>@endforelse
+    </tbody></table></div>
+
+    <div class="panel-heading inventory-category-heading">
+        <div><p class="eyebrow">PERLENGKAPAN</p><h2>Daftar Perlengkapan</h2></div>
+    </div>
+    <div class="table-wrap"><table><thead><tr><th>Barang</th><th>Stok saat ini</th><th>Satuan</th><th>Batas minimum</th><th>Status stok</th><th>Perbarui stok</th></tr></thead><tbody>
+    @forelse($perlengkapanInventories as $inventory)
+        <tr><td>{{ $inventory->item_name }}</td><td>{{ $inventory->stock }}</td><td>{{ $inventory->unit }}</td><td>{{ $inventory->min_stock }}</td><td><span class="status-pill {{ $inventory->stock <= $inventory->min_stock ? 'status-warning' : '' }}">{{ $inventory->stock <= $inventory->min_stock ? 'Menipis' : 'Aman' }}</span></td><td><form class="inline-form" method="POST" action="{{ route('inventories.update', $inventory) }}">@csrf @method('PATCH')<input type="number" name="stock" aria-label="Stok {{ $inventory->item_name }}" value="{{ $inventory->stock }}" min="0" required><input type="number" name="min_stock" aria-label="Batas minimum {{ $inventory->item_name }}" value="{{ $inventory->min_stock }}" min="0" required><button class="button button-small" type="submit">Simpan</button></form></td></tr>
+    @empty<tr><td colspan="6" class="empty-state">Belum ada perlengkapan.</td></tr>@endforelse
     </tbody></table></div>
 </section>
 

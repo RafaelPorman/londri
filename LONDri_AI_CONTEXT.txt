@@ -1,0 +1,1184 @@
+KONTEKS LENGKAP APLIKASI LAUNDRYDESK / LONDRI
+================================================
+
+Dokumen ini dibuat agar AI lain dapat memahami seluruh aplikasi hanya dengan
+menempelkan teks ini. Dokumen mencakup arsitektur, alur, database, karakter,
+validasi, frontend, setup, serta catatan penting untuk perubahan kode.
+
+
+1. RINGKASAN APLIKASI
+=====================
+
+LaundryDesk adalah aplikasi web internal berbasis Laravel 12 untuk mengelola
+operasional harian Firman Laundry Self Service.
+
+Aplikasi ini bukan aplikasi untuk pelanggan. Aplikasi hanya digunakan oleh dua
+jenis pengguna internal:
+
+- Pemilik (role: pemilik)
+- Staf (role: staf)
+
+Fungsi utama:
+
+- Login berdasarkan peran
+- Mencatat sesi cuci
+- Mengelola kartu member
+- Mencatat barang tertinggal
+- Mengelola inventaris/stok
+- Mengajukan dan menyetujui pengadaan
+- Menampilkan laporan operasional berdasarkan rentang tanggal
+
+Teknologi:
+
+- PHP 8.2+
+- Laravel 12
+- Blade Template
+- Eloquent ORM
+- SQLite sebagai database default
+- MySQL juga dapat digunakan
+- Vite
+- Tailwind CSS 4
+- CSS custom
+- JavaScript minimal
+
+Database default adalah SQLite melalui database/database.sqlite.
+
+
+2. STRUKTUR UTAMA PROYEK
+=======================
+
+Routing:
+- routes/web.php
+
+Controller:
+- app/Http/Controllers/LaundryController.php
+- app/Http/Controllers/Auth/LoginController.php
+
+Middleware:
+- app/Http/Middleware/RoleMiddleware.php
+
+Model:
+- app/Models/User.php
+- app/Models/Member.php
+- app/Models/WashSession.php
+- app/Models/LostItem.php
+- app/Models/Inventory.php
+- app/Models/Procurement.php
+
+View:
+- resources/views/laundry/staff.blade.php
+- resources/views/laundry/owner.blade.php
+- resources/views/laundry/reports.blade.php
+- resources/views/layouts/laundry.blade.php
+- resources/views/auth/login.blade.php
+- resources/views/layouts/auth.blade.php
+
+Database:
+- database/migrations/
+- database/seeders/DatabaseSeeder.php
+- database/database.sqlite
+
+Frontend:
+- resources/css/app.css
+- resources/js/app.js
+- vite.config.js
+
+
+3. AUTHENTICATION DAN ROLE
+==========================
+
+Login dilakukan melalui LoginController.
+
+Alur login:
+
+1. Pengguna membuka /login.
+2. Mengirim email dan password.
+3. Laravel menjalankan Auth::attempt().
+4. Jika berhasil, session diregenerasi.
+5. Pengguna diarahkan berdasarkan role:
+   - pemilik -> /pemilik/dashboard
+   - staf -> /staf/dashboard
+6. Jika role tidak dikenal, aplikasi mengembalikan HTTP 403.
+
+Logout:
+
+- Auth::logout()
+- Session di-invalidate
+- CSRF token diregenerasi
+- Pengguna dikembalikan ke halaman login
+
+Role disimpan pada tabel users.
+
+User::hasRole() memiliki alias lama:
+
+- admin dianggap sebagai pemilik
+- user dianggap sebagai staf
+
+RoleMiddleware memeriksa role pengguna. Jika pengguna membuka halaman yang
+tidak sesuai rolenya, middleware mengarahkan pengguna ke dashboard sesuai role.
+
+Routing:
+
+- /:
+  - Belum login -> redirect ke login
+  - Pemilik -> dashboard pemilik
+  - Staf -> dashboard staf
+- /login:
+  - GET menampilkan form login
+  - POST melakukan autentikasi
+- /logout:
+  - POST untuk logout
+- /pemilik/dashboard:
+  - Dashboard pemilik
+- /pemilik/laporan:
+  - Laporan pemilik
+- /staf/dashboard:
+  - Dashboard staf
+
+
+4. PEMBAGIAN AKSES PENGGUNA
+===========================
+
+Pemilik dapat:
+
+- Melihat ringkasan operasional harian
+- Mencatat sesi cuci
+- Menambah dan mengubah member
+- Mengubah status member aktif/nonaktif
+- Mencatat barang tertinggal
+- Menandai barang telah diambil
+- Menambah dan memperbarui inventaris
+- Menyetujui pengadaan
+- Membuka laporan operasional
+
+Dashboard pemilik menampilkan:
+
+- Jumlah sesi cuci hari ini
+- Pendapatan sesi hari ini
+- Jumlah member aktif
+- Jumlah stok yang berada pada atau di bawah batas minimum
+- Sesi cuci terbaru
+- Daftar member
+- Barang tertinggal
+- Inventaris
+- Pengadaan terbaru
+
+Staf dapat:
+
+- Mencatat sesi cuci
+- Menambah member
+- Mencatat barang tertinggal
+- Menandai barang telah diambil
+- Menambah inventaris
+- Memperbarui stok dan batas minimum
+- Mengajukan pengadaan
+
+Dashboard staf tidak menampilkan fitur perubahan data member, tetapi route
+update member tetap dilindungi middleware dan dapat digunakan oleh pemilik
+maupun staf.
+
+Staf tidak memiliki halaman laporan.
+
+
+5. ROUTE DAN OPERASI
+====================
+
+Route khusus pemilik:
+
+- GET /pemilik/dashboard
+- GET /pemilik/laporan
+- PATCH /pemilik/pengadaan/{procurement}/selesai
+
+Route khusus staf:
+
+- GET /staf/dashboard
+
+Route bersama pemilik dan staf:
+
+- POST /sesi-cuci
+- POST /member
+- PUT /member/{member}
+- POST /barang-tertinggal
+- PATCH /barang-tertinggal/{lostItem}
+- POST /inventaris
+- PATCH /inventaris/{inventory}
+- POST /pengadaan
+
+Tidak ada route DELETE pada aplikasi ini.
+
+
+6. MODEL DATA DAN RELASI
+========================
+
+users
+-----
+
+Tabel pengguna bawaan Laravel dengan tambahan role.
+
+Kolom utama:
+
+- id
+- name
+- email
+- email_verified_at
+- password
+- remember_token
+- role
+- timestamps
+
+Nilai role:
+
+- pemilik
+- staf
+
+Nilai lama admin dan user dikonversi oleh migration.
+
+
+members
+-------
+
+Kolom:
+
+- id
+- card_number
+- customer_name
+- phone
+- status
+- timestamps
+
+card_number bersifat unik.
+
+Status:
+
+- aktif
+- nonaktif
+
+Relasi:
+
+- Satu member memiliki banyak wash_sessions.
+
+
+wash_sessions
+-------------
+
+Mewakili satu sesi cuci.
+
+Kolom:
+
+- id
+- user_id
+- member_id
+- machine_number
+- weight_kg
+- price
+- notes
+- timestamps
+
+Relasi:
+
+- wash_session dimiliki oleh satu user
+- wash_session dapat dimiliki oleh satu member
+- member_id boleh kosong
+
+Perilaku penting:
+
+- Tarif selalu Rp10.000
+- Berat maksimal adalah 8 kg
+- Berat harus lebih dari 0
+- Member hanya dapat dipilih jika status aktif
+- Sesi dapat dicatat tanpa member
+- user_id diisi dari pengguna yang sedang login
+
+
+lost_items
+----------
+
+Mewakili barang tertinggal.
+
+Kolom:
+
+- id
+- user_id
+- item_description
+- machine_number
+- found_date
+- status
+- claimed_by
+- timestamps
+
+Status:
+
+- belum_diambil
+- diambil
+
+Relasi:
+
+- Barang tertinggal dicatat oleh satu user
+
+Ketika ditandai diambil:
+
+- status menjadi diambil
+- claimed_by diisi nama pengambil
+
+Barang yang sudah diambil tidak dapat ditandai diambil lagi.
+
+
+inventories
+-----------
+
+Mewakili stok barang outlet.
+
+Kolom:
+
+- id
+- item_name
+- category
+- stock
+- unit
+- min_stock
+- timestamps
+
+Kategori:
+
+- bahan_cuci
+- perlengkapan
+
+Relasi:
+
+- Satu inventaris memiliki banyak procurements
+
+Peringatan stok aktif jika:
+
+stock <= min_stock
+
+
+procurements
+------------
+
+Mewakili pengajuan pengadaan.
+
+Kolom:
+
+- id
+- inventory_id
+- user_id
+- quantity
+- total_cost
+- procurement_date
+- status
+- timestamps
+
+Status:
+
+- diajukan
+- selesai
+
+Relasi:
+
+- Pengadaan dimiliki oleh satu inventaris
+- Pengadaan diajukan oleh satu user
+
+Alur:
+
+1. Staf atau pemilik mengajukan pengadaan.
+2. Status awal adalah diajukan.
+3. Pemilik menyetujui pengadaan.
+4. Status menjadi selesai.
+5. quantity ditambahkan ke stok inventaris.
+
+Persetujuan menggunakan database transaction dan row locking agar dua request
+tidak dapat menyetujui pengadaan yang sama secara bersamaan.
+
+
+7. ALUR UTAMA APLIKASI
+======================
+
+Mencatat sesi cuci:
+
+1. Pengguna mengisi nomor mesin.
+2. Mengisi berat cucian.
+3. Opsional memilih member.
+4. Opsional menulis catatan.
+5. Controller memvalidasi input.
+6. Jika member dipilih, member harus berstatus aktif.
+7. WashSession dibuat dengan:
+   - user_id dari pengguna login
+   - price = 10000
+8. Pengguna dikembalikan ke halaman sebelumnya dengan pesan sukses.
+
+Menambah member:
+
+1. Pengguna memasukkan nama dan nomor telepon.
+2. Controller membuat transaction.
+3. Aplikasi mengambil nomor yang sudah digunakan.
+4. Aplikasi memilih nomor acak dari rentang 0001-9999.
+5. Nomor disimpan dengan format empat digit.
+6. Member dibuat dengan status default aktif.
+
+Jika seluruh nomor 0001-9999 telah digunakan, aplikasi mengembalikan error.
+
+Mengubah member:
+
+Pemilik dapat mengubah:
+
+- Nama pelanggan
+- Nomor telepon
+- Status aktif/nonaktif
+
+Mencatat barang tertinggal:
+
+Pengguna memasukkan:
+
+- Deskripsi barang
+- Nomor mesin
+- Tanggal ditemukan
+
+Barang dibuat dengan status belum_diambil.
+
+Menandai barang diambil:
+
+Pengguna memasukkan nama pengambil.
+
+Jika barang sudah berstatus diambil, aplikasi menolak perubahan.
+
+Inventaris:
+
+Pengguna dapat menambah barang dengan:
+
+- Nama barang
+- Kategori
+- Stok awal
+- Satuan
+- Batas minimum
+
+Nama barang bersifat unik.
+
+Pengguna dapat memperbarui:
+
+- Jumlah stok
+- Batas minimum
+
+Pengadaan:
+
+Pengguna mengisi:
+
+- Inventaris
+- Jumlah
+- Total biaya
+- Tanggal pengadaan
+
+Pengadaan dibuat dengan status diajukan.
+
+Pemilik dapat menyetujui pengadaan melalui dashboard. Saat disetujui:
+
+- Pengadaan dikunci
+- Status diperiksa agar masih diajukan
+- Inventaris dikunci
+- Stok ditambahkan
+- Status diubah menjadi selesai
+
+
+8. DASHBOARD DAN LAPORAN
+========================
+
+Dashboard pemilik:
+
+Menampilkan statistik hari ini:
+
+- Jumlah sesi cuci hari ini
+- Pendapatan hari ini
+- Jumlah member aktif
+- Jumlah inventaris yang stoknya menipis
+
+Menampilkan tabel:
+
+- Sesi cuci terbaru
+- Member
+- Barang tertinggal
+- Inventaris
+- Pengadaan
+
+Dashboard staf:
+
+- Form sesi cuci
+- Form member
+- Barang tertinggal
+- Inventaris
+- Pengajuan pengadaan
+
+Laporan pemilik:
+
+Menerima parameter:
+
+- start_date
+- end_date
+
+Default:
+
+- Awal bulan saat ini
+- Hingga hari ini
+
+Menampilkan:
+
+- Total sesi cuci
+- Total pendapatan sesi
+- Total biaya pengadaan berstatus selesai
+- Jumlah barang tertinggal
+- Barang tertinggal belum diambil
+- Barang tertinggal sudah diambil
+- Rincian sesi cuci
+- Rincian pengadaan
+- Rincian barang tertinggal
+
+
+9. SEEDER DAN AKUN DEMO
+=======================
+
+DatabaseSeeder membuat atau memperbarui akun:
+
+Pemilik:
+- Email: admin@londry.com
+- Password: password
+
+Staf:
+- Email: user@londry.com
+- Password: password
+
+Seeder juga membuat data contoh:
+
+- Member
+- Sesi cuci
+- Barang tertinggal
+- Inventaris
+- Pengadaan
+
+Seeder dirancang aman dijalankan berulang. Sebagian data dicegah duplikasi
+melalui updateOrCreate atau pemeriksaan keberadaan.
+
+Akun demo hanya untuk pengembangan lokal. Password harus diganti sebelum
+produksi.
+
+
+10. FRONTEND
+============
+
+Aplikasi menggunakan Blade server-rendered.
+
+Layout:
+
+- layouts/auth.blade.php untuk login
+- layouts/laundry.blade.php untuk dashboard dan laporan
+
+Frontend menggunakan:
+
+- Vite
+- Tailwind CSS 4
+- CSS custom
+- Blade
+- JavaScript minimal
+
+resources/js/app.js masih memiliki kode lama untuk menu dan testimonial situs
+marketing. Kode tersebut tidak menjadi bagian utama operasional LaundryDesk,
+tetapi tetap dimuat melalui Vite.
+
+resources/css/app.css memiliki CSS untuk:
+
+- Halaman marketing lama
+- Login
+- Dashboard LaundryDesk
+- Form
+- Tabel
+- Status
+- Responsive layout
+
+Aplikasi tidak menggunakan API JSON atau SPA. Semua perubahan dilakukan
+melalui form HTML dan redirect Laravel.
+
+
+11. VALIDASI DAN KEAMANAN
+=========================
+
+Controller menggunakan request->validate() untuk memvalidasi input.
+
+Aturan penting:
+
+- machine_number: string, maksimal 10 karakter
+- weight_kg: numeric, lebih dari 0, maksimal 8
+- notes: maksimal 1000 karakter
+- customer_name: wajib, maksimal 100 karakter
+- phone: maksimal 20 karakter
+- item_description: maksimal 255 karakter
+- stock dan min_stock: integer, 0 sampai 1.000.000
+- quantity: integer, 1 sampai 1.000.000
+- total_cost: integer, 0 sampai 2.000.000.000
+- item_name: unik
+- status member hanya aktif atau nonaktif
+- category inventaris hanya bahan_cuci atau perlengkapan
+
+Semua form menggunakan CSRF token.
+
+Password pengguna di-hash oleh Laravel melalui cast:
+
+password => hashed
+
+Middleware:
+
+- auth
+- guest
+- role
+
+
+12. PENJELASAN CHAR, VARCHAR, STRING, TEXT, DAN ENUM
+====================================================
+
+Bagian ini menjelaskan penggunaan tipe karakter di seluruh proyek. Aplikasi
+tidak menulis SQL VARCHAR secara manual. Sebagian besar tipe karakter dibuat
+melalui Laravel Schema Blueprint.
+
+
+12.1. Apa itu CHAR
+------------------
+
+CHAR adalah tipe teks dengan panjang tetap.
+
+Contoh konseptual:
+
+CHAR(4)
+
+Pada MySQL, CHAR(4) selalu memakai panjang 4, meskipun data yang disimpan
+lebih pendek. Database dapat menambahkan padding spasi untuk memenuhi panjang.
+
+Dalam proyek ini tidak ada penggunaan $table->char(...). Karena itu tidak ada
+kolom CHAR yang secara eksplisit didefinisikan oleh migration.
+
+Untuk nomor member 0001-9999, aplikasi tidak memakai CHAR(4). Aplikasi memakai
+string/card_number yang pada MySQL menjadi VARCHAR(30), lalu memformat angka
+menjadi empat digit menggunakan str_pad().
+
+
+12.2. Apa itu VARCHAR
+---------------------
+
+VARCHAR adalah tipe teks dengan panjang maksimum tetapi tidak selalu memakai
+panjang penuh.
+
+Contoh:
+
+VARCHAR(100)
+
+Data "Budi" hanya memakai panjang yang dibutuhkan, tetapi tidak boleh lebih
+dari 100 karakter.
+
+Laravel menggunakan:
+
+$table->string('nama', 100)
+
+Pada MySQL/MariaDB, $table->string(...) umumnya menghasilkan VARCHAR.
+Pada SQLite, tipe yang digunakan Laravel biasanya berupa TEXT atau tipe
+VARCHAR yang diperlakukan fleksibel oleh SQLite.
+
+Dalam proyek ini, hampir semua teks pendek menggunakan string(), yang pada
+MySQL setara dengan VARCHAR.
+
+
+12.3. Apa itu string() Laravel
+------------------------------
+
+$table->string(...) adalah helper Laravel untuk teks pendek.
+
+Jika panjang tidak ditulis:
+
+$table->string('name')
+
+Laravel menggunakan panjang default 255. Ini setara dengan VARCHAR(255) pada
+MySQL/MariaDB.
+
+Jika panjang ditulis:
+
+$table->string('phone', 20)
+
+Panjang maksimum adalah 20 karakter.
+
+Perlu dibedakan:
+
+- Panjang di migration adalah batas database.
+- Panjang di request->validate() adalah batas input aplikasi.
+- Keduanya sebaiknya konsisten.
+
+
+12.4. Apa itu TEXT
+------------------
+
+TEXT digunakan untuk teks panjang yang tidak memiliki batas kecil seperti
+VARCHAR(100).
+
+Teks TEXT pada MySQL dapat menyimpan lebih banyak data daripada VARCHAR biasa.
+
+Dalam proyek:
+
+- wash_sessions.notes memakai text
+- sessions.user_agent memakai text
+- failed_jobs.connection memakai text
+- failed_jobs.queue memakai text
+
+notes menggunakan text karena catatan sesi dapat lebih panjang dan tidak
+dibatasi 255 karakter. Controller tetap membatasi notes menjadi 1000 karakter.
+
+
+12.5. Apa itu MEDIUMTEXT dan LONGTEXT
+------------------------------------
+
+MEDIUMTEXT dan LONGTEXT digunakan untuk data teks sangat besar.
+
+Dalam proyek:
+
+- cache.value memakai mediumText
+- sessions.payload memakai longText
+- jobs.payload memakai longText
+- job_batches.failed_job_ids memakai longText
+- job_batches.options memakai mediumText
+- failed_jobs.payload memakai longText
+- failed_jobs.exception memakai longText
+
+Kolom ini adalah bagian tabel bawaan Laravel untuk cache, session, dan queue.
+Kolom-kolom tersebut tidak merupakan data operasional laundry utama.
+
+
+12.6. Apa itu ENUM
+------------------
+
+ENUM membatasi nilai teks pada daftar tertentu.
+
+Migration awal:
+
+$table->enum('role', ['admin', 'user'])->default('user')
+
+Migration selanjutnya mengubah role menjadi string:
+
+$table->string('role')->default('staf')->change()
+
+Kemudian data admin dan user dikonversi menjadi pemilik dan staf.
+
+Karena itu, role saat ini bukan ENUM. Role saat ini adalah VARCHAR/string
+yang berisi pemilik atau staf.
+
+Perubahan ini membuat role lebih fleksibel dan menghindari keterikatan pada
+ENUM database.
+
+
+12.7. Penggunaan karakter pada tabel users
+------------------------------------------
+
+users.name:
+- string tanpa panjang
+- default 255
+- VARCHAR(255) pada MySQL
+
+users.email:
+- string tanpa panjang
+- default 255
+- unik
+
+users.password:
+- string tanpa panjang
+- default 255
+- menyimpan hash password
+
+users.role:
+- string
+- default staf
+- pada MySQL menjadi VARCHAR(255)
+
+password_reset_tokens.email:
+- string
+- primary key
+- default 255
+
+password_reset_tokens.token:
+- string
+- default 255
+
+sessions.id:
+- string
+- primary key
+- default 255
+
+sessions.ip_address:
+- string(45)
+- maks 45 karakter
+- panjang ini cukup untuk IPv4 dan IPv6
+
+sessions.user_agent:
+- text
+- dapat menyimpan user-agent browser yang panjang
+
+
+12.8. Penggunaan karakter pada tabel members
+--------------------------------------------
+
+members.card_number:
+- string(30)
+- unik
+- meskipun panjang database 30, aplikasi hanya memakai empat digit
+- format aplikasi: 0001 sampai 9999
+
+members.customer_name:
+- string(100)
+- maksimal 100 karakter
+
+members.phone:
+- string(20)
+- nullable
+- maksimal 20 karakter
+
+members.status:
+- string(20)
+- default aktif
+- nilai yang dipakai: aktif atau nonaktif
+
+Catatan:
+
+card_number menggunakan VARCHAR(30) karena migration awal menyimpan format
+yang lebih panjang. Migration selanjutnya tidak mengubah panjang kolom menjadi
+4. Aplikasi tetap membatasi nilai secara logika dan format.
+
+
+12.9. Penggunaan karakter pada wash_sessions
+--------------------------------------------
+
+wash_sessions.machine_number:
+- string(10)
+- maksimal 10 karakter
+
+wash_sessions.notes:
+- text
+- nullable
+- controller membatasi maksimal 1000 karakter
+
+Harga tidak disimpan sebagai teks:
+
+- price menggunakan unsignedInteger
+
+Berat tidak disimpan sebagai teks:
+
+- weight_kg menggunakan decimal(4,1)
+
+
+12.10. Penggunaan karakter pada lost_items
+------------------------------------------
+
+lost_items.item_description:
+- string(255)
+- maksimal 255 karakter
+
+lost_items.machine_number:
+- string(10)
+- maksimal 10 karakter
+
+lost_items.status:
+- string(20)
+- default belum_diambil
+- nilai yang dipakai: belum_diambil atau diambil
+
+lost_items.claimed_by:
+- string(100)
+- nullable
+- nama pengambil
+
+
+12.11. Penggunaan karakter pada inventories
+-------------------------------------------
+
+inventories.item_name:
+- string(100)
+- unik
+
+inventories.category:
+- string(30)
+- nilai: bahan_cuci atau perlengkapan
+
+inventories.unit:
+- string(20)
+- contoh: botol, kg, pcs
+
+
+12.12. Penggunaan karakter pada procurements
+--------------------------------------------
+
+procurements.status:
+- string(20)
+- default diajukan
+- nilai: diajukan atau selesai
+
+Jumlah, biaya, dan tanggal tidak disimpan sebagai teks:
+
+- quantity menggunakan unsignedInteger
+- total_cost menggunakan unsignedInteger
+- procurement_date menggunakan date
+
+
+12.13. Penggunaan karakter pada cache dan queue
+-----------------------------------------------
+
+cache.key:
+- string
+- primary key
+- default 255
+
+cache_locks.key:
+- string
+- primary key
+- default 255
+
+cache_locks.owner:
+- string
+- default 255
+
+jobs.queue:
+- string
+- indexed
+- default 255
+
+job_batches.id:
+- string
+- primary key
+- default 255
+
+job_batches.name:
+- string
+- default 255
+
+failed_jobs.uuid:
+- string
+- unik
+- default 255
+
+failed_jobs.connection:
+- text
+
+failed_jobs.queue:
+- text
+
+
+12.14. Perbedaan CHAR dan VARCHAR dalam konteks proyek
+------------------------------------------------------
+
+CHAR:
+- Panjang tetap
+- Tidak digunakan secara eksplisit
+- Cocok untuk kode yang selalu memiliki panjang sama
+
+VARCHAR/string:
+- Panjang maksimum
+- Digunakan hampir di semua teks pendek
+- Cocok untuk nama, email, nomor telepon, status, dan kode
+
+TEXT:
+- Untuk teks panjang
+- Digunakan untuk catatan dan payload sistem
+
+ENUM:
+- Pernah digunakan untuk role
+- Sudah diubah menjadi string
+
+
+12.15. Perilaku SQLite versus MySQL
+-----------------------------------
+
+Database default adalah SQLite.
+
+SQLite tidak menerapkan batas VARCHAR dengan cara yang sama seperti MySQL.
+Jika migration membuat VARCHAR(100), SQLite dapat tetap menyimpan teks lebih
+panjang daripada 100 karena SQLite tidak selalu memaksakan panjang tersebut.
+
+Karena itu, validasi Laravel tetap wajib. Validasi request memastikan data
+tidak melebihi batas yang ditentukan meskipun database SQLite tidak selalu
+menegakkan batas panjang.
+
+Pada MySQL/MariaDB:
+
+- string(...) umumnya menjadi VARCHAR(...)
+- batas panjang lebih ketat
+- collation dan charset perlu diperhatikan
+
+Konfigurasi MySQL dalam config/database.php menggunakan:
+
+- charset utf8mb4
+- collation utf8mb4_unicode_ci
+
+Konfigurasi PostgreSQL menggunakan charset utf8.
+
+
+12.16. Charset dan collation
+----------------------------
+
+Database MySQL/MariaDB menggunakan utf8mb4.
+
+utf8mb4 mendukung:
+
+- Huruf Latin
+- Bahasa Indonesia
+- Emoji
+- Karakter Unicode lain
+
+Collation default MySQL:
+
+utf8mb4_unicode_ci
+
+ci berarti case-insensitive. Untuk pencarian dan pengurutan, huruf besar dan
+kecil dapat dianggap sama.
+
+SQLite tidak menggunakan konfigurasi charset yang sama seperti MySQL.
+
+
+12.17. Aturan memilih tipe karakter untuk perubahan baru
+--------------------------------------------------------
+
+Gunakan string(...) untuk:
+
+- Nama
+- Email
+- Nomor telepon
+- Nomor mesin
+- Status
+- Kode atau nomor kartu
+- Satuan
+- Kategori
+
+Gunakan text untuk:
+
+- Catatan
+- Deskripsi panjang
+- Konten yang dapat lebih dari 255 karakter
+
+Gunakan char(...) hanya jika:
+
+- Panjang selalu tetap
+- Contoh: kode negara dua karakter
+- Pada proyek ini belum ada kebutuhan CHAR
+
+Gunakan enum hanya jika:
+
+- Nilai benar-benar tetap
+- Database harus membatasi nilai
+- Namun untuk proyek ini, string lebih mudah dipelihara
+
+Gunakan integer/decimal/date untuk:
+
+- Angka
+- Berat
+- Harga
+- Stok
+- Tanggal
+
+Jangan menyimpan angka atau tanggal sebagai teks kecuali memang diperlukan
+untuk identitas yang memiliki format, seperti card_number.
+
+
+13. SETUP LOKAL
+===============
+
+Persyaratan:
+
+- PHP 8.2+
+- Composer
+- Node.js 18+
+- npm
+- SQLite atau MySQL
+
+Perintah setup:
+
+composer install
+Copy-Item .env.example .env
+php artisan key:generate
+New-Item database/database.sqlite -ItemType File
+php artisan migrate --seed
+npm install
+npm run build
+php artisan serve
+
+Untuk pengembangan:
+
+php artisan serve
+npm run dev
+
+URL lokal:
+
+http://127.0.0.1:8000
+
+
+14. CATATAN PENTING UNTUK AI LAIN
+=================================
+
+- Aplikasi ini adalah aplikasi internal, bukan aplikasi pelanggan.
+- Semua fitur utama berada dalam LaundryController.
+- Tidak ada service layer atau repository pattern.
+- Tidak ada API REST.
+- Tidak ada queue atau job utama yang dibuat khusus untuk laundry.
+- Tidak ada event/listener khusus.
+- Tidak ada policy atau Gate; otorisasi menggunakan middleware role.
+- Database default adalah SQLite.
+- Tarif sesi cuci ditetapkan langsung sebagai 10000.
+- Tarif tidak dihitung berdasarkan berat.
+- Pengadaan yang disetujui langsung menambah stok.
+- Pengadaan tidak dapat disetujui dua kali.
+- Member dapat dibuat tanpa memilih pengguna.
+- Member tidak wajib untuk sesi cuci.
+- Pemilik dapat melakukan seluruh operasi bersama staf.
+- Laporan hanya tersedia untuk pemilik.
+- Test otomatis saat ini minimal dan hanya memeriksa redirect / ke /login.
+- resources/js/app.js dan sebagian CSS masih berisi kode situs marketing lama
+  yang tidak relevan dengan operasional utama.
+- Migration menggunakan string(), bukan CHAR atau VARCHAR eksplisit.
+- Validasi aplikasi harus selalu dijaga meskipun SQLite tidak memaksakan batas
+  panjang VARCHAR seperti MySQL.
+- Jika menambah kolom teks baru, tentukan apakah perlu string, text,
+  mediumText, atau longText berdasarkan ukuran dan penggunaan data.
+- Jika menambah status baru, perbarui controller, Blade, dan middleware yang
+  berkaitan agar behavior tetap konsisten.
+- Jangan mengubah tarif Rp10.000 tanpa memperbarui controller, dashboard,
+  laporan, dan teks UI secara bersamaan.
+- Jangan mengubah format card_number tanpa memperbarui migration lama,
+  seeder, controller, UI, dan data yang sudah ada.
+
+
+15. RINGKASAN TEKNIS PENTING
+============================
+
+Arsitektur:
+
+- Server-rendered Laravel MVC
+- Controller mengelola validasi dan proses bisnis
+- Eloquent model mengelola relasi database
+- Blade mengelola tampilan
+- Middleware mengelola autentikasi dan role
+
+Alur data:
+
+Browser -> Route -> Middleware -> Controller -> Validator -> Eloquent ->
+Database -> View Blade -> Browser
+
+Database:
+
+- SQLite default
+- MySQL/MySQL-compatible optional
+- Foreign key aktif
+- RestrictOnDelete untuk sebagian relasi
+- NullOnDelete untuk member pada wash_sessions
+
+Transaksi:
+
+- Pembuatan member menggunakan transaction
+- Persetujuan pengadaan menggunakan transaction dan row locking
+
+Keamanan:
+
+- CSRF
+- Authentication
+- Role middleware
+- Validation
+- Password hashing
+- Session regeneration
+
+Dokumen ini harus dianggap sebagai konteks utama saat AI lain diminta
+menganalisis, memperbaiki, atau mengembangkan aplikasi LaundryDesk/Londri.
