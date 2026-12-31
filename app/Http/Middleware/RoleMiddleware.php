@@ -20,6 +20,8 @@ class RoleMiddleware
             }
         }
 
+        if ($request->is('api/*')) { abort(403, 'Akses tidak diizinkan.'); }
+
         if ($request->user()->isOwner()) {
             return redirect()->route('owner.dashboard');
         }
