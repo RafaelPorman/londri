@@ -15,12 +15,12 @@ use Illuminate\View\View;
 
 class LaundryController extends Controller
 {
-    public function ownerDashboard(): View
+    public function ownerDashboard(): View|\Illuminate\Http\JsonResponse
     {
         $today = now()->toDateString();
         $inventoryGroups = $this->inventoryGroups();
 
-        return view('laundry.owner', [
+        return $this->presentation('laundry.owner', [
             'todaySessions' => WashSession::whereDate('created_at', $today)->count(),
             'todayRevenue' => WashSession::whereDate('created_at', $today)->sum('price'),
             'memberCount' => Member::where('status', 'aktif')->count(),
@@ -33,11 +33,11 @@ class LaundryController extends Controller
         ]);
     }
 
-    public function staffDashboard(): View
+    public function staffDashboard(): View|\Illuminate\Http\JsonResponse
     {
         $inventoryGroups = $this->inventoryGroups();
 
-        return view('laundry.staff', [
+        return $this->presentation('laundry.staff', [
             'members' => Member::withCount('washSessions')->where('status', 'aktif')->orderBy('customer_name')->get(),
             'sessions' => WashSession::with('member')->latest()->limit(8)->get(),
             'lostItems' => LostItem::with('user')->latest('found_date')->limit(10)->get(),
@@ -46,7 +46,7 @@ class LaundryController extends Controller
         ]);
     }
 
-    public function report(Request $request): View
+    public function report(Request $request): View|\Illuminate\Http\JsonResponse
     {
         $dates = $request->validate([
             'start_date' => ['nullable', 'date'],
@@ -75,7 +75,7 @@ class LaundryController extends Controller
             ->latest('found_date')
             ->get();
 
-        return view('laundry.reports', [
+        return $this->presentation('laundry.reports', [
             'startDate' => $startDate,
             'endDate' => $endDate,
             'sessions' => $sessions,
@@ -90,7 +90,7 @@ class LaundryController extends Controller
         ]);
     }
 
-    public function storeWashSession(Request $request): RedirectResponse
+    public function storeWashSession(Request $request): RedirectResponse|\Illuminate\Http\JsonResponse
     {
         $data = $request->validate([
             'member_id' => ['nullable', 'exists:members,id'],
@@ -112,7 +112,7 @@ class LaundryController extends Controller
         return $this->backWithSuccess('Sesi cuci tercatat. Tarif tetap Rp10.000.');
     }
 
-    public function storeMember(Request $request): RedirectResponse
+    public function storeMember(Request $request): RedirectResponse|\Illuminate\Http\JsonResponse
     {
         $data = $request->validate([
             'customer_name' => ['required', 'string', 'max:100'],
@@ -144,7 +144,7 @@ class LaundryController extends Controller
         return $this->backWithSuccess("Member berhasil didaftarkan. Nomor member: {$member->card_number}.");
     }
 
-    public function updateMember(Request $request, Member $member): RedirectResponse
+    public function updateMember(Request $request, Member $member): RedirectResponse|\Illuminate\Http\JsonResponse
     {
         $data = $request->validate([
             'customer_name' => ['required', 'string', 'max:100'],
@@ -156,7 +156,7 @@ class LaundryController extends Controller
         return $this->backWithSuccess('Data member berhasil diperbarui.');
     }
 
-    public function storeLostItem(Request $request): RedirectResponse
+    public function storeLostItem(Request $request): RedirectResponse|\Illuminate\Http\JsonResponse
     {
         $data = $request->validate([
             'item_description' => ['required', 'string', 'max:255'],
@@ -168,7 +168,7 @@ class LaundryController extends Controller
         return $this->backWithSuccess('Barang tertinggal berhasil dicatat.');
     }
 
-    public function claimLostItem(Request $request, LostItem $lostItem): RedirectResponse
+    public function claimLostItem(Request $request, LostItem $lostItem): RedirectResponse|\Illuminate\Http\JsonResponse
     {
         $data = $request->validate([
             'claimed_by' => ['required', 'string', 'max:100'],
@@ -181,7 +181,7 @@ class LaundryController extends Controller
         return $this->backWithSuccess('Pengambilan barang berhasil dicatat.');
     }
 
-    public function storeInventory(Request $request): RedirectResponse
+    public function storeInventory(Request $request): RedirectResponse|\Illuminate\Http\JsonResponse
     {
         $data = $request->validate([
             'item_name' => ['required', 'string', 'max:100', 'unique:inventories,item_name'],
@@ -195,7 +195,7 @@ class LaundryController extends Controller
         return $this->backWithSuccess('Barang inventaris berhasil ditambahkan.');
     }
 
-    public function updateInventory(Request $request, Inventory $inventory): RedirectResponse
+    public function updateInventory(Request $request, Inventory $inventory): RedirectResponse|\Illuminate\Http\JsonResponse
     {
         $data = $request->validate([
             'stock' => ['required', 'integer', 'min:0', 'max:1000000'],
@@ -206,7 +206,7 @@ class LaundryController extends Controller
         return $this->backWithSuccess('Stok inventaris berhasil diperbarui.');
     }
 
-    public function storeProcurement(Request $request): RedirectResponse
+    public function storeProcurement(Request $request): RedirectResponse|\Illuminate\Http\JsonResponse
     {
         $data = $request->validate([
             'inventory_id' => ['required', 'exists:inventories,id'],
@@ -219,7 +219,7 @@ class LaundryController extends Controller
         return $this->backWithSuccess('Pengadaan berhasil diajukan kepada Pemilik.');
     }
 
-    public function completeProcurement(Procurement $procurement): RedirectResponse
+    public function completeProcurement(Procurement $procurement): RedirectResponse|\Illuminate\Http\JsonResponse
     {
         DB::transaction(function () use ($procurement) {
             $lockedProcurement = Procurement::whereKey($procurement->id)->lockForUpdate()->firstOrFail();
@@ -235,9 +235,15 @@ class LaundryController extends Controller
         return $this->backWithSuccess('Pengadaan disetujui dan stok diperbarui.');
     }
 
-    private function backWithSuccess(string $message): RedirectResponse
+    private function backWithSuccess(string $message): RedirectResponse|\Illuminate\Http\JsonResponse
     {
+        if (request()->is('api/*')) { return response()->json(['message' => $message], request()->isMethod('post') ? 201 : 200); }
         return back()->with('success', $message);
+    }
+
+    private function presentation(string $view, array $data): View|\Illuminate\Http\JsonResponse
+    {
+        return request()->is('api/*') ? response()->json(['data' => $data]) : view($view, $data);
     }
 
     private function inventoryGroups(): array
